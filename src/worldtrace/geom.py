@@ -660,7 +660,16 @@ def context_sensitivity_ratio(
     *,
     eps: float = 1e-8,
 ) -> ContextSensitivityResult:
-    """Compute `D_ctx / (D_adj + eps)` comparing context sensitivity to adjacent-step variation."""
+    """Compute `D_ctx / (D_adj + eps)` comparing context sensitivity to adjacent-step variation.
+
+    Directional interpretation depends on what was perturbed to obtain `z_ctx_perturbed`:
+    - **Prior-frame / causal history perturbation** (e.g., perturbing past frames `t-k`
+      inside a `WindowedAdapter` while keeping `obs_t` fixed): **higher** ratio is desirable
+      (`> 0`); a value near `0` flags a broken memoryless encoder ignoring history context.
+    - **Distractor / nuisance channel perturbation** (e.g., perturbing irrelevant noise
+      channels in `obs_t`): **lower** ratio is desirable (`~ 0`), indicating invariance to
+      spurious observation context.
+    """
     zp = _to_float64_tensor(z_ctx_perturbed)
     zr = _to_float64_tensor(z_ref)
     za = _to_float64_tensor(z_adj)

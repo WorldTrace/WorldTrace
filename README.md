@@ -64,6 +64,23 @@ This script runs under 30 seconds on CPU and produces:
 - `examples/outputs/failure_trace.json` — AgentTrace-style causal rollout graph and backward-BFS root-cause attribution JSON.
 - `examples/outputs/figures/` — Publication-ready `.pdf`, `.svg`, and `.png` figures using Okabe–Ito colorblind-safe styling.
 
+### Local CPU Canary & Optional Real-Weight Smoke Test
+
+Run the fast offline analytical pendulum + fault-injection scorecard on CPU (`< 10s`):
+
+```bash
+python examples/local_real_weights_smoke.py --offline
+```
+
+Optionally inspect tiny MIT-licensed public checkpoints (`edgarmoreau/skyjepa-20k`, ~75 KB total) into gitignored `checkpoints/skyjepa-20k/` using Python stdlib `urllib.request` (no extra dependencies required):
+
+```bash
+python examples/local_real_weights_smoke.py --skyjepa
+python examples/local_real_weights_smoke.py --skyjepa --skyjepa-data
+```
+
+For future larger-scale CPU/GPU validation targets, pretrained world-model checkpoints such as `quentinll/lewm-pusht` can be fetched via the Hugging Face CLI (`hf download quentinll/lewm-pusht`) into a gitignored `checkpoints/` folder and wrapped with `wt.wrap_adapter(...)`.
+
 ---
 
 ## Diagnostic Modules
@@ -85,8 +102,9 @@ This script runs under 30 seconds on CPU and produces:
 ## Methodological Caveats
 
 1. **RankMe / Effective Rank Sample-Size Bias (`N < 10 * d`)**: Spectral entropy estimators such as RankMe (`wt.geom.effective_rank`) can be biased downward when the number of samples `N` is small relative to latent dimension `d`. WorldTrace automatically raises a `small_sample_warning` flag whenever `N < 10 * d`; always pair `effective_rank` with `sparsity_stats` (so sparse non-negative latents are not mistaken for dimensional collapse) and `sigreg_epps_pulley`.
-2. **SAE Feature Probing Reliability Warning (Future `[sae]` Extra)**: Metrics such as Targeted Probe Perturbation (TPP) and Spurious Correlation Removal (SCR) from sparse-autoencoder evaluations can exhibit high variance and sensitivity to probe regularization, dictionary width, and feature absorption. When using future `[sae]` tooling, do not rely on TPP/SCR scores in isolation—corroborate findings with direct counterfactual rollouts (`wt.action`) and closed-loop horizon tests (`wt.horizon`).
-3. **Domain-Specific Choice of `equiv_margin` in Equivalence Testing**: In `wt.stats.paired_bootstrap_diff(..., equiv_margin=...)`, the equivalence margin is **not** universal and must be pre-specified from domain-specific practical significance (e.g., tolerable physical state error or control regret). For a standard TOST equivalence test at 5% per-side significance, use a 90% confidence interval (`alpha=0.10`).
+2. **Directional Interpretation of `context_sensitivity_ratio`**: `D_ctx / D_adj` has opposite desired directions depending on the perturbation axis. When perturbing *prior history frames* in a history-conditioned encoder (`WindowedAdapter`), a **positive** ratio (`> 0`) confirms active temporal memory wiring, whereas `≈ 0` flags a broken memoryless encoder. Conversely, when perturbing *irrelevant distractor/nuisance channels* in `obs_t`, a **low** ratio (`≈ 0`) is desirable and measures distractor invariance.
+3. **SAE Feature Probing Reliability Warning (Future `[sae]` Extra)**: Metrics such as Targeted Probe Perturbation (TPP) and Spurious Correlation Removal (SCR) from sparse-autoencoder evaluations can exhibit high variance and sensitivity to probe regularization, dictionary width, and feature absorption. When using future `[sae]` tooling, do not rely on TPP/SCR scores in isolation—corroborate findings with direct counterfactual rollouts (`wt.action`) and closed-loop horizon tests (`wt.horizon`).
+4. **Domain-Specific Choice of `equiv_margin` in Equivalence Testing**: In `wt.stats.paired_bootstrap_diff(..., equiv_margin=...)`, the equivalence margin is **not** universal and must be pre-specified from domain-specific practical significance (e.g., tolerable physical state error or control regret). For a standard TOST equivalence test at 5% per-side significance, use a 90% confidence interval (`alpha=0.10`).
 
 ---
 

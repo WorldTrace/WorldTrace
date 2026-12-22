@@ -118,6 +118,11 @@ class RunStore:
 
     def close(self) -> None:
         if self._conn is not None:
+            try:
+                if self.db_path != ":memory:":
+                    self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+            except sqlite3.Error:
+                pass
             self._conn.close()
             self._conn = None  # type: ignore[assignment]
 
