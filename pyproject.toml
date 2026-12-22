@@ -1,0 +1,63 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "worldtrace"
+version = "0.1.0"
+description = "Open-source, plug-and-play PyTorch toolkit for explainable AI (XAI) and mechanistic diagnostics of world models and JEPAs."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+authors = [
+    { name = "rk0604" },
+]
+keywords = [
+    "world-models",
+    "jepa",
+    "interpretability",
+    "xai",
+    "pytorch",
+    "diagnostics",
+    "mechanistic-interpretability",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+    "torch>=2.1",
+    "numpy>=1.24",
+    "scipy>=1.11",
+    "matplotlib>=3.7",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
+captum = [
+    "captum>=0.7",
+]
+sae = []
+
+[project.urls]
+Homepage = "https://github.com/rk0604/WorldTrace"
+Repository = "https://github.com/rk0604/WorldTrace"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
