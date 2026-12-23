@@ -7,8 +7,8 @@ AgentTrace-style root-cause attribution (`trace`), and publication plotting (`pl
 
 from __future__ import annotations
 
-from pathlib import Path
 import time
+from pathlib import Path
 
 import matplotlib
 
@@ -725,18 +725,25 @@ def main() -> None:
 
     elapsed = time.perf_counter() - t_start
     print(f"WorldTrace Pendulum Demo completed in {elapsed:.2f}s (CPU)")
-    print("-" * 72)
+    print("-" * 100)
+    print(
+        f"{'Model':8s} | {'ERank (norm)':>12s} | {'SIGReg':>8s} | {'Curv':>7s} | "
+        f"{'CtxSens':>7s} | {'RolloutErr [95% CI]':>24s} | {'ProbeR2':>7s} | "
+        f"{'EvtRho (|rho|)':>14s} | {'RCF/OCF':>9s}"
+    )
+    print("-" * 100)
     for name in ("JEPA", "Baseline"):
         r = results_by_model[name]
+        err_str = f"{r['err_ci'].estimate:.4f} [{r['err_ci'].ci_low:.3f}, {r['err_ci'].ci_high:.3f}]"
+        evt_str = f"{r['event_align'].rho:+.3f} ({r['event_align'].abs_rho:.3f})"
+        sub_str = f"{r['sub_align'].rcf:.2f}/{r['sub_align'].ocf:.2f}"
         print(
-            f"{name:8s} | ERank={r['er'].erank:5.2f} ({r['er'].erank_norm:.2f}) | "
-            f"SIGReg(EP/B)={r['sr'].ep_scaled:.4f} | "
-            f"Curv={r['tg'].mean_curvature:.4f} | "
-            f"RolloutErr={r['err_ci'].estimate:.4f} [{r['err_ci'].ci_low:.4f}, {r['err_ci'].ci_high:.4f}] | "
-            f"ProbeR2={r['lin_fit'].r2_score:.3f} | "
-            f"RCF={r['sub_align'].rcf:.2f} OCF={r['sub_align'].ocf:.2f}"
+            f"{name:8s} | {r['er'].erank:5.2f} ({r['er'].erank_norm:.2f}) | "
+            f"{r['sr'].ep_scaled:8.4f} | {r['tg'].mean_curvature:7.4f} | "
+            f"{r['ctx_sens'].ratio:7.4f} | {err_str:>24s} | "
+            f"{r['lin_fit'].r2_score:7.3f} | {evt_str:>14s} | {sub_str:>9s}"
         )
-    print("-" * 72)
+    print("-" * 100)
     print(
         f"Paired diff (JEPA - Baseline): {paired_diff.diff:+.4f} "
         f"(90% CI [{paired_diff.ci_low:+.4f}, {paired_diff.ci_high:+.4f}], "

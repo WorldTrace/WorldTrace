@@ -148,9 +148,7 @@ def _rollout_from_z0(
         if action_seq is None:
             a = None
         elif isinstance(action_seq, torch.Tensor):
-            if action_seq.ndim == 1 or (z0.ndim >= 2 and action_seq.ndim == z0.ndim and action_seq.shape[0] != horizon):
-                a = action_seq
-            elif action_seq.shape[0] == horizon:
+            if action_seq.ndim == z0.ndim + 1:
                 a = action_seq[h]
             else:
                 a = action_seq
@@ -190,9 +188,8 @@ def action_rank_empirical(
     deltas: list[torch.Tensor] = []
     with torch.no_grad():
         for act in candidates:
-            if isinstance(act, torch.Tensor) and act.ndim >= 2 and act.shape[0] == horizon and z0_det.ndim == 1:
-                act_seq = act
-            elif isinstance(act, torch.Tensor) and act.ndim >= 3 and act.shape[0] == horizon:
+            act_seq: torch.Tensor | Sequence[torch.Tensor | None]
+            if isinstance(act, torch.Tensor) and act.ndim == z0_det.ndim + 1 and act.shape[0] == horizon:
                 act_seq = act
             else:
                 act_seq = [act] * horizon
@@ -440,34 +437,43 @@ def local_jacobians(
     else:
         method = "finite_difference"
         dz = int(z_vec.numel())
+        # Guard step size against low-precision (fp16/bf16) rounding collapse.
+        eff_eps = float(fd_eps)
+        if z_vec.is_floating_point():
+            min_eps = 2.0 * float(torch.finfo(z_vec.dtype).eps) ** 0.5
+            eff_eps = max(eff_eps, min_eps)
         with torch.no_grad():
             z0_out = _step_flat(z_vec, a_vec).to(torch.float64)
             out_dim = int(z0_out.numel())
             A_np = np.zeros((out_dim, dz), dtype=np.float64)
             for i in range(dz):
                 ez = torch.zeros_like(z_vec)
-                ez[i] = fd_eps
+                ez[i] = eff_eps
                 f_plus = _step_flat(z_vec + ez, a_vec).detach().cpu().to(torch.float64).numpy()
                 f_minus = _step_flat(z_vec - ez, a_vec).detach().cpu().to(torch.float64).numpy()
-                A_np[:, i] = (f_plus - f_minus) / (2.0 * fd_eps)
+                A_np[:, i] = (f_plus - f_minus) / (2.0 * eff_eps)
 
             if a_vec is not None:
                 da = int(a_vec.numel())
                 B_np = np.zeros((out_dim, da), dtype=np.float64)
+                a_eps = float(fd_eps)
+                if a_vec.is_floating_point():
+                    a_eps = max(a_eps, 2.0 * float(torch.finfo(a_vec.dtype).eps) ** 0.5)
                 for j in range(da):
                     ea = torch.zeros_like(a_vec)
-                    ea[j] = fd_eps
+                    ea[j] = a_eps
                     f_plus = _step_flat(z_vec, a_vec + ea).detach().cpu().to(torch.float64).numpy()
                     f_minus = _step_flat(z_vec, a_vec - ea).detach().cpu().to(torch.float64).numpy()
-                    B_np[:, j] = (f_plus - f_minus) / (2.0 * fd_eps)
+                    B_np[:, j] = (f_plus - f_minus) / (2.0 * a_eps)
             else:
                 B_np = None
 
     A_frob, A_spec, A_er = _matrix_stats(A_np)
+    B_frob: float | None = None
+    B_spec: float | None = None
+    B_er: float | None = None
     if B_np is not None:
         B_frob, B_spec, B_er = _matrix_stats(B_np)
-    else:
-        B_frob = B_spec = B_er = None
 
     return LocalJacobiansResult(
         A=A_np,
@@ -480,6 +486,41 @@ def local_jacobians(
         B_spectral=B_spec,
         B_erank=B_er,
     )
+
+
+def batch_local_jacobians(
+    adapter: Any,
+    z_batch: torch.Tensor,
+    action_batch: torch.Tensor | None = None,
+    *,
+    states: Sequence[Any] | None = None,
+    fd_eps: float = 1e-3,
+    force_fd: bool = False,
+) -> list[LocalJacobiansResult]:
+    """Compute `local_jacobians` over a batch `(B, d)` of latent states."""
+    if z_batch.ndim != 2:
+        raise ValueError(
+            f"`batch_local_jacobians` expects 2D (B, d) tensor, got shape {tuple(z_batch.shape)}."
+        )
+    if action_batch is not None and (action_batch.ndim != 2 or action_batch.shape[0] != z_batch.shape[0]):
+        raise ValueError(
+            f"`action_batch` shape {tuple(action_batch.shape)} must be (B, m) matching B={z_batch.shape[0]}."
+        )
+    results: list[LocalJacobiansResult] = []
+    for i in range(z_batch.shape[0]):
+        a_i = None if action_batch is None else action_batch[i]
+        st_i = None if states is None else states[i]
+        results.append(
+            local_jacobians(
+                adapter,
+                z_batch[i],
+                a_i,
+                state=st_i,
+                fd_eps=fd_eps,
+                force_fd=force_fd,
+            )
+        )
+    return results
 
 
 def _to_np64(x: torch.Tensor | np.ndarray) -> np.ndarray:
@@ -513,6 +554,9 @@ def subspace_alignment(
     B_np = _to_np64(B)
     C_np = _to_np64(C)
     g_np = _to_np64(reward_grad).reshape(-1)
+    for mat_name, mat_val in (("A", A_np), ("B", B_np), ("C", C_np), ("reward_grad", g_np)):
+        if not np.isfinite(mat_val).all():
+            raise ValueError(f"`{mat_name}` contains NaN or Inf values.")
 
     if A_np.ndim != 2 or A_np.shape[0] != A_np.shape[1]:
         raise ValueError(f"`A` must be square (d, d), got {A_np.shape}.")

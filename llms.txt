@@ -1,0 +1,30 @@
+# WorldTrace
+
+> Open-source, plug-and-play PyTorch toolkit for explainable AI (XAI) and mechanistic diagnostics of world models and JEPAs.
+> Repository: https://github.com/WorldTrace/WorldTrace
+> Core dependencies: `torch`, `numpy`, `scipy`, `matplotlib` (Python >=3.10, PEP 561 typed).
+
+## Quick Mental Model
+1. Wrap any PyTorch world model via `adapter = wt.wrap_adapter(model)` (supports stateless 2/3-method models, stateful `(z, state)` RNNs, `WindowedAdapter`, `CallableAdapter`, multimodal `Mapping[str, Tensor | None]`, `action=None`, and `is_differentiable=False`).
+2. Verify adapter capabilities with `wt.describe_adapter(adapter)`.
+3. Run diagnostics across 4 lenses (`wt.geom`, `wt.action`, `wt.horizon`, `wt.probe`), compute clustered CIs (`wt.stats`), persist to SQLite WAL (`wt.store.RunStore`), attribute rollout failures via backward BFS (`wt.trace`), and render publication figures (`wt.plot`).
+
+## Docs & Guides
+- [README.md](README.md): Quickstart, module overview, installation, and methodological caveats.
+- [docs/shapes.md](docs/shapes.md): Exact tensor axis conventions and shape troubleshooting FAQ.
+- [docs/adapters.md](docs/adapters.md): Copy-paste adapter recipes for RSSM/Dreamer, V-JEPA patch tokens, multimodal sensor dicts, and non-differentiable simulators/planners.
+- [llms-full.txt](llms-full.txt): Single-file complete API reference for AI coding agents.
+- [skills/worldtrace/SKILL.md](skills/worldtrace/SKILL.md): Portable Agent Skill for integrating WorldTrace in user projects.
+- [AGENTS.md](AGENTS.md): Repository engineering rules, test commands, and architecture invariants.
+
+## Core Modules
+- `worldtrace.adapter`: `WorldModelAdapter`, `wrap_adapter`, `describe_adapter`, `WindowedAdapter`, `CallableAdapter`, `RolloutResult`
+- `worldtrace.geom`: `effective_rank`, `channel_informativeness`, `alpha_req`, `sparsity_stats`, `sigreg_epps_pulley`, `sliced_quantile_distance`, `trajectory_geometry`, `latent_drift_ood`, `context_sensitivity_ratio`, `loop_closure_drift`
+- `worldtrace.action`: `action_rank_empirical`, `counterfactual_action_margin`, `divergence_heatmap`, `local_jacobians`, `batch_local_jacobians`, `subspace_alignment`
+- `worldtrace.horizon`: `hybrid_handoff_sweep`, `outage_recovery_sweep`, `receding_horizon_sweep`, `compounding_error_ratio`, `objective_mismatch_report`
+- `worldtrace.probe`: `LinearProbe`, `MLPProbe`, `PhysicsResidualProbe`, `fit_probe`, `residual_decomposition`, `event_timing_alignment`, `attribute_with_captum`
+- `worldtrace.stats`: `hierarchical_bootstrap_ci`, `paired_bootstrap_diff`, `open_closed_loop_metrics`
+- `worldtrace.store`: `RunStore` (SQLite WAL: `runs`, `metrics`, `artifacts`, `traces`)
+- `worldtrace.trace`: `build_rollout_trace`, `export_trace_json`
+- `worldtrace.plot`: `style_context`, `PALETTE`, `save_fig`, 10 `wt.plot.*` helpers returning `(fig, ax)`
+- `worldtrace.cli`: `worldtrace inspect-db`, `worldtrace compare`, `worldtrace inspect-trace` (all support `--json`)

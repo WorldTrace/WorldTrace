@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 import hashlib
 import json
-from pathlib import Path
 import sqlite3
-from typing import Any
 import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -50,8 +50,9 @@ class RunStore:
         self.db_path = str(db_path)
         if self.db_path != ":memory:":
             Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(self.db_path)
+        self._conn = sqlite3.connect(self.db_path, timeout=30.0)
         self._conn.row_factory = sqlite3.Row
+        self._conn.execute("PRAGMA busy_timeout=5000;")
         self._conn.execute("PRAGMA journal_mode=WAL;")
         self._conn.execute("PRAGMA foreign_keys=ON;")
         self._init_schema()
@@ -118,6 +119,11 @@ class RunStore:
 
     def close(self) -> None:
         if self._conn is not None:
+            try:
+                if self.db_path != ":memory:":
+                    self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+            except sqlite3.Error:
+                pass
             self._conn.close()
             self._conn = None  # type: ignore[assignment]
 
@@ -189,6 +195,7 @@ class RunStore:
                     _utc_now_iso(),
                 ),
             )
+        assert cur.lastrowid is not None
         return int(cur.lastrowid)
 
     def log_metrics_dict(
@@ -260,6 +267,7 @@ class RunStore:
                     _utc_now_iso(),
                 ),
             )
+        assert cur.lastrowid is not None
         return int(cur.lastrowid)
 
     def save_trace(

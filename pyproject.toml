@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68.0"]
+requires = ["setuptools>=77.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,9 +7,11 @@ name = "worldtrace"
 version = "0.1.0"
 description = "Open-source, plug-and-play PyTorch toolkit for explainable AI (XAI) and mechanistic diagnostics of world models and JEPAs."
 readme = "README.md"
-license = { file = "LICENSE" }
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 authors = [
+    { name = "WorldTrace Contributors" },
     { name = "rk0604" },
 ]
 keywords = [
@@ -24,13 +26,13 @@ keywords = [
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Science/Research",
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Typing :: Typed",
 ]
 dependencies = [
     "torch>=2.1",
@@ -42,15 +44,21 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0",
+    "ruff>=0.6",
+    "mypy>=1.11",
 ]
 captum = [
     "captum>=0.7",
 ]
 sae = []
 
+[project.scripts]
+worldtrace = "worldtrace.cli:main"
+
 [project.urls]
-Homepage = "https://github.com/rk0604/WorldTrace"
-Repository = "https://github.com/rk0604/WorldTrace"
+Homepage = "https://github.com/WorldTrace/WorldTrace"
+Repository = "https://github.com/WorldTrace/WorldTrace"
+Issues = "https://github.com/WorldTrace/WorldTrace/issues"
 
 [tool.setuptools]
 package-dir = { "" = "src" }
@@ -58,6 +66,33 @@ package-dir = { "" = "src" }
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+worldtrace = ["py.typed"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
+markers = [
+    "gpu: tests requiring a CUDA GPU (skipped automatically on CPU-only machines)",
+]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 110
+src = ["src", "tests", "examples"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+ignore = ["E501", "B028"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["worldtrace"]
+
+[tool.mypy]
+python_version = "3.10"
+warn_return_any = false
+warn_unused_configs = true
+disallow_untyped_defs = true
+no_implicit_optional = true
+ignore_missing_imports = true
+files = ["src/worldtrace"]

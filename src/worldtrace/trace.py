@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+import json
 from collections import deque
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
-import json
 from pathlib import Path
 from typing import Any
 
@@ -88,6 +88,8 @@ def _to_1d_float(series: Sequence[float] | np.ndarray) -> np.ndarray:
     arr = np.asarray(series, dtype=np.float64).reshape(-1)
     if arr.size == 0:
         raise ValueError("Anomaly series must be non-empty.")
+    if not np.isfinite(arr).all():
+        raise ValueError("Anomaly series contains NaN or Inf values.")
     return arr
 
 
@@ -180,7 +182,7 @@ def build_rollout_trace(
         else:
             raise ValueError(f"`trigger_kind` must be 'auto', 'probe', or 'latent', got {trigger_kind!r}.")
 
-        series = prb if t_kind == "probe" else lat
+        series: np.ndarray = prb if (t_kind == "probe" and prb is not None) else lat
         if tau is not None:
             hits = np.flatnonzero(series >= float(tau))
             if hits.size > 0:

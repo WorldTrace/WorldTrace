@@ -7,6 +7,7 @@ from .adapter import (
     RolloutResult,
     WindowedAdapter,
     WorldModelAdapter,
+    describe_adapter,
     wrap_adapter,
 )
 
@@ -25,6 +26,7 @@ __all__ = [
     "Obs",
     "RolloutResult",
     "WorldModelAdapter",
+    "describe_adapter",
     "wrap_adapter",
     "WindowedAdapter",
     "CallableAdapter",

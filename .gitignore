@@ -10,6 +10,7 @@ dist/
 
 # Virtual environments
 .venv/
+.venv-video/
 venv/
 env/
 
@@ -20,12 +21,21 @@ env/
 .coverage
 htmlcov/
 
-# SQLite WAL sidecar files
+# SQLite databases and WAL sidecar files
+*.db
 *.db-wal
 *.db-shm
 
-# Generated example outputs
+# Generated example outputs and downloaded checkpoints/data
 examples/outputs/
+checkpoints/
+*.pt
+*.npz
+
+# Local promo video workspace and rendered media (keep local-only)
+promo_video/
+*.mp4
+*.gif
 
 # OS / IDE
 .DS_Store

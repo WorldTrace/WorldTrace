@@ -7,9 +7,9 @@ from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
-from scipy.stats import spearmanr
 import torch
 import torch.nn as nn
+from scipy.stats import spearmanr
 
 
 class LinearProbe(nn.Module):
@@ -49,7 +49,7 @@ class MLPProbe(nn.Module):
 
     def reset_parameters(self) -> None:
         for module in self.net:
-            if hasattr(module, "reset_parameters"):
+            if isinstance(module, nn.Linear):
                 module.reset_parameters()
 
     def forward(self, z: torch.Tensor) -> torch.Tensor:
@@ -79,15 +79,19 @@ class PhysicsResidualProbe(nn.Module):
             nn.Linear(hidden_dim, out_dim),
         )
         # Start close to the physics prior for stable residual learning.
-        nn.init.zeros_(self.residual_mlp[-1].weight)
-        nn.init.zeros_(self.residual_mlp[-1].bias)
+        out_layer = self.residual_mlp[-1]
+        assert isinstance(out_layer, nn.Linear)
+        nn.init.zeros_(out_layer.weight)
+        nn.init.zeros_(out_layer.bias)
 
     def reset_parameters(self) -> None:
         for module in self.residual_mlp:
-            if hasattr(module, "reset_parameters"):
+            if isinstance(module, nn.Linear):
                 module.reset_parameters()
-        nn.init.zeros_(self.residual_mlp[-1].weight)
-        nn.init.zeros_(self.residual_mlp[-1].bias)
+        out_layer = self.residual_mlp[-1]
+        assert isinstance(out_layer, nn.Linear)
+        nn.init.zeros_(out_layer.weight)
+        nn.init.zeros_(out_layer.bias)
 
     def residual(self, z: torch.Tensor) -> torch.Tensor:
         return self.residual_mlp(z)
@@ -180,30 +184,43 @@ def fit_probe(
     seed: int = 0,
     physics_inputs: Any = None,
     reset_parameters: bool = True,
+    device: str | torch.device = "cpu",
 ) -> ProbeFitResult:
-    """Deterministic CPU trainer for WorldTrace probes."""
+    """Deterministic trainer for WorldTrace probes (CPU by default, optional CUDA device)."""
     if epochs < 1:
         raise ValueError(f"`epochs` must be >= 1, got {epochs}.")
 
     torch.manual_seed(seed)
-    probe = probe.to("cpu")
+    target_device = torch.device(device)
+    probe = probe.to(target_device)
     if reset_parameters:
         if hasattr(probe, "reset_parameters") and callable(probe.reset_parameters):
             probe.reset_parameters()
         else:
             for module in probe.modules():
-                if module is not probe and hasattr(module, "reset_parameters") and callable(module.reset_parameters):
+                if module is not probe and isinstance(module, nn.Linear):
                     module.reset_parameters()
     z_t = (
-        z_train.detach().to(device="cpu", dtype=torch.float32)
+        z_train.detach().to(device=target_device, dtype=torch.float32)
         if isinstance(z_train, torch.Tensor)
-        else torch.as_tensor(np.asarray(z_train), dtype=torch.float32)
+        else torch.as_tensor(np.asarray(z_train), dtype=torch.float32, device=target_device)
     )
     y_t = (
-        y_train.detach().to(device="cpu", dtype=torch.float32)
+        y_train.detach().to(device=target_device, dtype=torch.float32)
         if isinstance(y_train, torch.Tensor)
-        else torch.as_tensor(np.asarray(y_train), dtype=torch.float32)
+        else torch.as_tensor(np.asarray(y_train), dtype=torch.float32, device=target_device)
     )
+    if not bool(torch.isfinite(z_t).all().item()) or not bool(torch.isfinite(y_t).all().item()):
+        raise ValueError("`z_train` and `y_train` contain NaN or Inf values; sanitize inputs before fitting.")
+
+    def _move_phys(obj: Any) -> Any:
+        if isinstance(obj, torch.Tensor):
+            return obj.detach().to(device=target_device, dtype=torch.float32)
+        if isinstance(obj, tuple):
+            return tuple(_move_phys(item) for item in obj)
+        return obj
+
+    phys_t = None if physics_inputs is None else _move_phys(physics_inputs)
 
     optimizer = torch.optim.AdamW(probe.parameters(), lr=lr, weight_decay=weight_decay)
     criterion = nn.MSELoss()
@@ -212,11 +229,11 @@ def fit_probe(
     probe.train()
     for _ in range(epochs):
         optimizer.zero_grad()
-        if physics_inputs is not None and isinstance(probe, PhysicsResidualProbe):
-            if isinstance(physics_inputs, tuple):
-                pred = probe(z_t, *physics_inputs)
+        if phys_t is not None and isinstance(probe, PhysicsResidualProbe):
+            if isinstance(phys_t, tuple):
+                pred = probe(z_t, *phys_t)
             else:
-                pred = probe(z_t, physics_inputs)
+                pred = probe(z_t, phys_t)
         else:
             pred = probe(z_t)
         loss = criterion(pred, y_t)
@@ -226,11 +243,11 @@ def fit_probe(
 
     probe.eval()
     with torch.no_grad():
-        if physics_inputs is not None and isinstance(probe, PhysicsResidualProbe):
-            if isinstance(physics_inputs, tuple):
-                final_pred = probe(z_t, *physics_inputs)
+        if phys_t is not None and isinstance(probe, PhysicsResidualProbe):
+            if isinstance(phys_t, tuple):
+                final_pred = probe(z_t, *phys_t)
             else:
-                final_pred = probe(z_t, physics_inputs)
+                final_pred = probe(z_t, phys_t)
         else:
             final_pred = probe(z_t)
         ss_res = float(((y_t - final_pred) ** 2).sum().item())
@@ -268,6 +285,8 @@ def residual_decomposition(
         raise ValueError(
             f"Shapes must match: y_true={yt.shape}, y_phys={yp.shape}, y_pred={yh.shape}."
         )
+    if not (np.isfinite(yt).all() and np.isfinite(yp).all() and np.isfinite(yh).all()):
+        raise ValueError("`y_true`, `y_phys`, and `y_pred` contain NaN or Inf values.")
     if yt.ndim == 1:
         yt = yt[:, None]
         yp = yp[:, None]
@@ -423,4 +442,4 @@ def attribute_with_captum(
 
     attributor = method_map[method](probe)
     z_in = z.detach().clone().requires_grad_(True)
-    return attributor.attribute(z_in, target=target, **kwargs)
+    return attributor.attribute(z_in, target=target, **kwargs).detach()
