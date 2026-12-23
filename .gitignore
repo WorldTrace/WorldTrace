@@ -10,6 +10,7 @@ dist/
 
 # Virtual environments
 .venv/
+.venv-video/
 venv/
 env/
 
@@ -30,6 +31,11 @@ examples/outputs/
 checkpoints/
 *.pt
 *.npz
+
+# Local promo video workspace and rendered media (keep local-only)
+promo_video/
+*.mp4
+*.gif
 
 # OS / IDE
 .DS_Store

@@ -5,13 +5,13 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import matplotlib as mpl
-from matplotlib.axes import Axes
-from matplotlib.figure import Figure
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.axes import Axes
+from matplotlib.figure import Figure
 
 SINGLE_COL_SIZE = (3.25, 2.4)
 DOUBLE_COL_SIZE = (6.75, 2.7)
@@ -70,7 +70,7 @@ def _style_rc_params(double_col: bool = False) -> dict[str, Any]:
 @contextmanager
 def style_context(*, double_col: bool = False) -> Iterator[None]:
     """Context manager applying NeurIPS/ICWM styling without mutating global `rcParams`."""
-    with mpl.rc_context(_style_rc_params(double_col=double_col)):
+    with mpl.rc_context(cast(Any, _style_rc_params(double_col=double_col))):
         yield
 
 
@@ -87,7 +87,7 @@ def _prepare_ax(
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
     ax.grid(True, axis="y", linestyle="--", alpha=0.25, linewidth=0.5)
-    return ax.figure, ax
+    return cast(Figure, ax.figure), ax
 
 
 def _pick_color(label: str, idx: int) -> str:
@@ -130,6 +130,8 @@ def metric_bars(
             vals_list.append(float(v))
 
     vals = np.asarray(vals_list, dtype=np.float64)
+    low_arr: np.ndarray | None
+    high_arr: np.ndarray | None
     if ci_low is not None and ci_high is not None:
         low_arr = np.asarray(ci_low, dtype=np.float64)
         high_arr = np.asarray(ci_high, dtype=np.float64)
@@ -137,7 +139,8 @@ def metric_bars(
         low_arr = np.asarray(lows, dtype=np.float64)
         high_arr = np.asarray(highs, dtype=np.float64)
     else:
-        low_arr = high_arr = None
+        low_arr = None
+        high_arr = None
 
     with style_context():
         fig, target_ax = _prepare_ax(ax)
@@ -406,8 +409,9 @@ def outage_recovery_curve(
     """Plot post-outage error decay across recovery steps for each outage length `L`."""
     with style_context():
         fig, target_ax = _prepare_ax(ax)
-        if hasattr(result, "recovery_curves"):
-            items = [(f"Outage L={L}", result.recovery_curves[L], L) for L in result.outage_lengths]
+        res_any: Any = result
+        if hasattr(res_any, "recovery_curves"):
+            items = [(f"Outage L={L}", res_any.recovery_curves[L], L) for L in res_any.outage_lengths]
         elif isinstance(result, Mapping):
             items = []
             for label, val in result.items():

@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-import inspect
 from typing import Any
 
 import numpy as np
@@ -253,6 +253,10 @@ def outage_recovery_sweep(
         ref_rollout = wrapped.rollout(obs_seq, actions, reset_every=1)
         z_ref = ref_rollout.latents
         T = int(z_ref.shape[0])
+        if T < 2:
+            raise ValueError(
+                f"`outage_recovery_sweep` requires sequence length T >= 2, got T={T}."
+            )
 
         start = min(int(outage_start), max(1, T - 2))
         valid_lengths = [int(L) for L in outage_lengths if L >= 1 and start + int(L) < T]
@@ -349,6 +353,8 @@ def compounding_error_ratio(
     errs = np.asarray(step_errors, dtype=np.float64).reshape(-1)
     if errs.size == 0:
         raise ValueError("`step_errors` must be non-empty.")
+    if not np.isfinite(errs).all():
+        raise ValueError("`step_errors` contains NaN or Inf values.")
 
     horizons = np.arange(1, errs.size + 1, dtype=np.float64)
     e1 = float(errs[0])

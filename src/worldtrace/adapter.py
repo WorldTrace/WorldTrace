@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-import inspect
 from typing import Any, Protocol, TypeAlias, runtime_checkable
 
 import numpy as np
@@ -49,6 +49,18 @@ class RolloutResult:
     @property
     def horizon(self) -> int:
         return int(self.latents.shape[0])
+
+    def summary(self) -> dict[str, Any]:
+        """Return a JSON-serializable summary of rollout shapes, device, and modes."""
+        return {
+            "horizon": self.horizon,
+            "latents_shape": list(self.latents.shape),
+            "latents_dtype": str(self.latents.dtype),
+            "device": str(self.latents.device),
+            "probes_shape": None if self.probes is None else list(self.probes.shape),
+            "has_states": self.states is not None,
+            "n_encoded_steps": int(np.sum(self.encoded_mask)),
+        }
 
 
 def _accepts_arg(fn: Callable[..., Any], name: str, min_positional: int) -> bool:
@@ -212,6 +224,20 @@ class _AdapterWrapper:
     @property
     def has_plan(self) -> bool:
         return self._has_plan
+
+    def describe(self) -> dict[str, Any]:
+        """Return a JSON-serializable capability summary for inspection and AI agents."""
+        return {
+            "model_type": type(self.model).__name__,
+            "is_differentiable": self.is_differentiable,
+            "has_probe": self._has_probe,
+            "has_init_state": self._has_init_state,
+            "has_encode_state": self._has_encode_state,
+            "has_plan": self._has_plan,
+            "encode_takes_state": self._encode_takes_state,
+            "step_takes_action": self._step_takes_action,
+            "step_takes_state": self._step_takes_state,
+        }
 
     def init_state(
         self,
@@ -398,6 +424,11 @@ def wrap_adapter(
     return _AdapterWrapper(model, is_differentiable=is_differentiable)
 
 
+def describe_adapter(model: Any) -> dict[str, Any]:
+    """Wrap (if needed) and return a JSON-serializable adapter capability dictionary."""
+    return wrap_adapter(model).describe()
+
+
 def _zero_like_obs(obs: Obs) -> Obs:
     if isinstance(obs, torch.Tensor):
         return torch.zeros_like(obs)
@@ -407,12 +438,17 @@ def _zero_like_obs(obs: Obs) -> Obs:
 def _stack_obs_window(window: Sequence[Obs], time_axis: int | None) -> Obs:
     first = window[0]
     if isinstance(first, torch.Tensor):
+        tensors = [w for w in window if isinstance(w, torch.Tensor)]
         axis = (0 if first.ndim <= 1 else 1) if time_axis is None else time_axis
-        return torch.stack(list(window), dim=axis)
+        return torch.stack(tensors, dim=axis)
 
     stacked: dict[str, torch.Tensor | None] = {}
     for key in first.keys():
-        vals = [w[key] for w in window]
+        vals: list[torch.Tensor | None] = []
+        for w in window:
+            if not isinstance(w, Mapping):
+                raise TypeError("Mixed Tensor and Mapping observations inside WindowedAdapter window.")
+            vals.append(w[key])
         if all(v is None for v in vals):
             stacked[key] = None
         else:

@@ -9,20 +9,30 @@ from typing import Any
 import numpy as np
 import torch
 
-
 ArrayLike = torch.Tensor | np.ndarray
 
 
-def _to_float64_tensor(x: ArrayLike) -> torch.Tensor:
+def _to_float64_tensor(x: ArrayLike, *, name: str = "input") -> torch.Tensor:
     if isinstance(x, torch.Tensor):
-        return x.detach().to(device="cpu", dtype=torch.float64)
-    return torch.as_tensor(np.asarray(x), dtype=torch.float64)
+        t = x.detach().to(device="cpu", dtype=torch.float64)
+    else:
+        t = torch.as_tensor(np.asarray(x), dtype=torch.float64)
+    if t.numel() > 0 and not bool(torch.isfinite(t).all().item()):
+        raise ValueError(
+            f"`{name}` contains NaN or Inf values; clean or mask non-finite activations before running geometry diagnostics."
+        )
+    return t
 
 
-def _to_2d_matrix(z: ArrayLike) -> torch.Tensor:
-    t = _to_float64_tensor(z)
+def _to_2d_matrix(z: ArrayLike, *, name: str = "z") -> torch.Tensor:
+    t = _to_float64_tensor(z, name=name)
     if t.ndim < 2:
-        raise ValueError(f"Expected at least 2D latent tensor (..., d), got shape {tuple(t.shape)}.")
+        raise ValueError(
+            f"Expected at least 2D latent tensor (..., d) for `{name}`, got shape {tuple(t.shape)}. "
+            "Pass a batch of latents (N, d) or trajectory (T, d)."
+        )
+    if t.shape[0] == 0 or t.shape[-1] == 0:
+        raise ValueError(f"`{name}` must be non-empty, got shape {tuple(t.shape)}.")
     return t.reshape(-1, t.shape[-1])
 
 
@@ -537,7 +547,7 @@ def trajectory_geometry(
     Speed-invariant `d`-D normal curvature is computed as:
         `kappa = sqrt(max(0, ||v||^2 ||a||^2 - <v, a>^2)) / (||v||^3 + eps)`.
     """
-    t = _to_float64_tensor(z_traj)
+    t = _to_float64_tensor(z_traj, name="z_traj")
     if t.ndim == 2:
         batched = False
         z = t.unsqueeze(0)  # (1, T, d)
@@ -545,7 +555,10 @@ def trajectory_geometry(
         batched = True
         z = t
     else:
-        raise ValueError(f"Expected 2D (T, d) or 3D (B, T, d) trajectory, got shape {tuple(t.shape)}.")
+        raise ValueError(
+            f"Expected 2D (T, d) or 3D (B, T, d) trajectory for `z_traj`, got shape {tuple(t.shape)}. "
+            "For ViT/DiT token trajectories (B, T, N_tokens, D), pool tokens first via `z_traj.mean(dim=-2)`."
+        )
 
     T = int(z.shape[1])
     if T < 2:

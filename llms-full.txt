@@ -1,0 +1,143 @@
+# WorldTrace v0.1 — Complete Machine-Readable SDK Reference (`llms-full.txt`)
+
+Repository: https://github.com/WorldTrace/WorldTrace
+License: MIT | Python: >=3.10 | Core Deps: `torch`, `numpy`, `scipy`, `matplotlib` | Typed: PEP 561 (`py.typed`)
+
+---
+
+## 1. Installation & CLI
+
+```bash
+# End-user install from GitHub
+pip install git+https://github.com/WorldTrace/WorldTrace.git
+
+# Developer install (pytest, ruff, mypy)
+pip install -e ".[dev]"
+
+# Optional Captum attribution extra
+pip install -e ".[captum]"
+
+# Machine-readable CLI for agents
+worldtrace inspect-db path/to/runs.db --all-metrics --json
+worldtrace compare path/to/runs.db <run_a> <run_b> --json
+worldtrace inspect-trace path/to/failure_trace.json --top-k 5 --json
+```
+
+---
+
+## 2. Adapter Contract (`worldtrace.adapter`)
+
+### Public Exports
+- `WorldModelAdapter` (`@runtime_checkable Protocol`): `encode(obs, state=None)`, `step(z, action=None, state=None)`, `probe(z)`
+- `wrap_adapter(model, *, is_differentiable: bool | None = None) -> _AdapterWrapper`
+- `describe_adapter(model) -> dict[str, Any]` (also `adapter.describe()`)
+- `WindowedAdapter(model, window_size: int, *, pad_mode="repeat"|"zero", time_axis=None, step_uses_action_window=False)`
+- `CallableAdapter(encode_fn, step_fn, probe_fn=None, *, init_state_fn=None, encode_state_fn=None, plan_fn=None, is_differentiable=True)`
+- `RolloutResult(latents: Tensor, probes: Tensor | None, states: list[Any] | None, timestamps: ndarray, encoded_mask: ndarray)` with `.horizon` and `.summary() -> dict`
+
+### Rollout Signature & Mode Semantics
+```python
+rollout = adapter.rollout(
+    obs_seq,                    # Tensor (T, ...), list[Obs], or dict[str, Tensor[T, ...] | None]
+    actions=None,               # Tensor (T-1, ...), list[Tensor | None], or None
+    *,
+    reset_every=None,           # None -> open-loop; k >= 1 -> re-encode when t % k == 0
+    outage_mask=None,           # bool[T]; True = step open-loop, False = encode (unless reset_every set)
+    init_state=None,
+    z0=None,                    # required only if outage_mask[0] is True
+    run_probe=True,
+    timestamps=None,
+    batch_size=None,
+)
+```
+
+### Critical Adapter Rules for Coding Agents
+1. **Never mutate hidden state on `self`**: return `(z, next_state)` functionally so counterfactual branches remain isolated.
+2. **Always call `model.eval()`** before running diagnostics.
+3. **Time-first `obs_seq`**: `dim 0 == T`. For batched rollouts, `rollout.latents` has shape `(T, B, d)`.
+4. **Vision / ViT patch tokens**: pool tokens `(N_patches, D) -> (D,)` for `z` and store raw tokens in `state["tokens"]` for the predictor.
+5. **Non-differentiable models** (NumPy, MuJoCo, discrete argmax): set `is_differentiable = False`.
+
+---
+
+## 3. Exact Function Signatures & Return Fields
+
+### `wt.geom` (All inputs detached & cast to CPU `float64`; rejects `NaN`/`Inf`)
+- `effective_rank(z, *, center=True, eps=1e-12) -> EffectiveRankResult`
+  - `z`: `(N, d)` or `(..., d)`.
+  - Fields: `erank`, `erank_norm`, `n_samples`, `dim`, `singular_values`, `small_sample_warning` (`N < 10 * d`), `warning_message`, `.to_dict()`.
+- `channel_informativeness(z, *, top_k=None, center=True, low_info_threshold=0.01) -> ChannelInformativenessResult`
+  - Fields: `scores`, `normalized_scores`, `low_info_channels`, `dead_channels`, `top_k`, `.to_dict()`.
+- `alpha_req(z, *, center=True, floor_ratio=1e-12) -> AlphaReqResult`
+  - Fields: `alpha`, `intercept`, `r_squared`, `eigenvalues`, `n_used`, `.to_dict()`.
+- `sparsity_stats(z, *, tol=0.0) -> SparsityStatsResult`
+  - Fields: `l0_zero_fraction`, `nonneg_fraction`, `l1_mean`, `l1_std`, `l2_mean`, `l2_std`, `is_sparse_nonneg`, `.to_dict()`.
+- `sigreg_epps_pulley(z, *, num_slices=256, num_points=17, t_max=3.0, standardize=False, seed=0) -> SIGRegResult`
+  - Fields: `ep`, `ep_scaled` (`ep / B`, sample-size invariant), `per_slice_ep`, `num_slices`, `num_points`, `t_max`, `n_samples`, `.to_dict()`.
+- `sliced_quantile_distance(z_a, z_b, *, num_slices=256, seed=0) -> SlicedQuantileResult`
+  - Supports unequal `N_a != N_b`. Fields: `distance`, `sqrt_distance`, `per_slice_distances`, `num_slices`, `.to_dict()`.
+- `trajectory_geometry(z_traj, *, eps=1e-8) -> TrajectoryGeometryResult`
+  - `z_traj`: `(T, d)` or `(B, T, d)` (`T >= 2`). **Transpose batched `(T, B, d)` rollouts via `.transpose(0, 1)` first!**
+  - Fields: `velocities`, `accelerations`, `speeds`, `straightness`, `straightness_per_traj`, `cosine_smoothness`, `turning_angles`, `mean_turning_angle`, `curvature`, `mean_curvature`, `.to_dict()`.
+- `latent_drift_ood(z_id, z_ood, *, num_slices=256, seed=0) -> LatentDriftResult`
+  - Fields: `norm_ratio`, `centroid_shift`, `sigreg_id`, `sigreg_ood`, `sigreg_delta`, `sliced_quantile_dist`, `.to_dict()`.
+- `context_sensitivity_ratio(z_ctx_perturbed, z_ref, z_adj, *, eps=1e-8) -> ContextSensitivityResult`
+  - **Directional**: higher `> 0` is healthy for prior-frame history perturbation; lower `~ 0` is healthy for distractor-channel perturbation.
+  - Fields: `ratio`, `d_ctx`, `d_adj`, `.to_dict()`.
+- `loop_closure_drift(z_traj, revisit_pairs) -> LoopClosureResult`
+  - Fields: `mean_drift`, `max_drift`, `p95_drift`, `pair_drifts`, `n_pairs`, `.to_dict()`.
+
+### `wt.action`
+- `action_rank_empirical(adapter, z0, actions_bank, *, horizon=1, state=None) -> ActionRankResult`
+  - Works under `torch.no_grad()` (supports non-differentiable models). Fields: `erank`, `erank_norm`, `mean_displacement_norm`, `displacements`, `effective_rank_result`, `.to_dict()`.
+- `counterfactual_action_margin(adapter, z0, action_a, action_b, *, horizon=1, noise_std=0.0, n_noise_samples=8, state=None, seed=0, eps=1e-8) -> CounterfactualMarginResult`
+  - Fields: `margin`, `raw_separation`, `intra_jitter`, `per_step_separation`, `traj_a`, `traj_b`, `.to_dict()`.
+- `divergence_heatmap(adapter, z0, base_actions, *, action_deltas=None, horizons=None, delta=0.5, perturb_mode="all"|"step0", state=None) -> DivergenceHeatmapResult`
+  - `matrix` shape: `[n_action_dims, len(horizons)]`. Fields: `matrix`, `horizons`, `action_dims`, `action_deltas`, `.to_dict()`.
+- `local_jacobians(adapter, z, action=None, *, state=None, fd_eps=1e-3, force_fd=False) -> LocalJacobiansResult`
+  - Single state `(d,)` or `(1, d)`. Auto-switches to central FD when `not adapter.is_differentiable` or `force_fd=True`; auto-floors `fd_eps` for `fp16`/`bf16`.
+  - Fields: `A`, `B`, `method`, `A_frob`, `A_spectral`, `A_erank`, `B_frob`, `B_spectral`, `B_erank`, `.to_dict()`.
+- `batch_local_jacobians(adapter, z_batch, action_batch=None, *, states=None, fd_eps=1e-3, force_fd=False) -> list[LocalJacobiansResult]`
+- `subspace_alignment(A, B, C, reward_grad, *, horizon=5, rank_k=None, eps=1e-12) -> SubspaceAlignmentResult`
+  - Fields: `rcf`, `ocf`, `rof` (all in `[0, 1]`), `ctrl_erank`, `obs_erank`, `ctrl_rank`, `obs_rank`, `horizon`, `.to_dict()`.
+
+### `wt.horizon`
+- `hybrid_handoff_sweep(adapter, obs_seq, actions, gt_rollout_fn, *, handoff_steps=(6, 24, 48), metric_fn=None, gt_traj=None) -> HybridHandoffResult`
+  - Fields: `handoff_steps`, `mean_errors`, `final_errors`, `error_curves`, `trajectories`, `.to_dict()`.
+- `outage_recovery_sweep(adapter, obs_seq, actions, *, outage_lengths=(4, 8, 16), recovery_window=8, outage_start=2) -> OutageRecoveryResult`
+  - Fields: `outage_lengths`, `recovery_window`, `outage_start`, `peak_outage_errors`, `recovery_curves`, `full_error_curves`, `snap_back_ratios`, `.to_dict()`.
+- `receding_horizon_sweep(adapter, obs_seq, actions, *, replan_intervals=(1, 4, 8, 16), gt_traj=None) -> RecedingHorizonResult`
+  - Fields: `replan_intervals`, `mean_errors`, `max_errors`, `error_curves`, `.to_dict()`.
+- `compounding_error_ratio(step_errors, *, eps=1e-12) -> CompoundingErrorResult`
+  - Fields: `ratios`, `final_ratio`, `max_ratio`, `log_log_slope`, `horizons`, `.to_dict()`.
+- `objective_mismatch_report(ol_scores, cl_scores, *, model_names=None, higher_is_better_ol=False, higher_is_better_cl=False, n_boot=2000, seed=0) -> ObjectiveMismatchReport`
+  - Fields: `metrics` (`OpenClosedLoopResult`), `model_names`, `selected_ol_models`, `best_cl_models`, `has_mismatch`, `anti_correlated`, `summary`, `.to_dict()`.
+
+### `wt.probe`
+- `LinearProbe(latent_dim, out_dim, *, bias=True)`
+- `MLPProbe(latent_dim, out_dim, *, hidden_dim=64, n_hidden=2)`
+- `PhysicsResidualProbe(physics_fn, latent_dim, out_dim, hidden_dim=64)` (`y_hat = y_phys + residual_mlp(z)`, final layer zero-initialized)
+- `fit_probe(probe, z_train, y_train, *, epochs=200, lr=1e-2, weight_decay=1e-4, seed=0, physics_inputs=None, reset_parameters=True, device="cpu") -> ProbeFitResult`
+  - Set `reset_parameters=False` to warm-start an existing probe.
+- `residual_decomposition(y_true, y_phys, y_pred, *, n_bins=4, eps=1e-12) -> ResidualDecompositionResult`
+  - Fields: `physics_mse`, `physics_l2`, `total_mse`, `total_l2`, `residual_magnitude`, `r2`, `saturation_ratio`, `bin_centers`, `bin_saturation_ratios`, `bin_physics_errors`, `bin_total_errors`, `.to_dict()`.
+- `event_timing_alignment(feature_traces, event_indices, *, mode="peak"|"change") -> EventTimingResult`
+  - Fields: `abs_rho`, `rho`, `predicted_times`, `event_indices`, `best_feature_idx`, `per_feature_abs_rho`, `.to_dict()`.
+- `attribute_with_captum(probe, z, *, target=None, method="integrated_gradients"|"saliency"|"input_x_gradient", **kwargs) -> Tensor` (detached; requires `worldtrace[captum]`).
+
+### `wt.stats`, `wt.store`, `wt.trace`, `wt.plot`
+- `wt.stats.hierarchical_bootstrap_ci(values, clusters=None, *, stat_fn=np.mean, n_boot=2000, alpha=0.05, seed=0) -> BootstrapCI`
+- `wt.stats.paired_bootstrap_diff(a, b, clusters=None, *, stat_fn=np.mean, n_boot=2000, alpha=0.05, equiv_margin=None, seed=0) -> PairedBootstrapResult` (use `alpha=0.10` for 90% TOST equivalence CI)
+- `wt.stats.open_closed_loop_metrics(ol_scores, cl_scores, *, higher_is_better_ol=False, higher_is_better_cl=False, n_boot=2000, alpha=0.05, seed=0) -> OpenClosedLoopResult`
+- `wt.store.RunStore(db_path)`: context manager, SQLite WAL + `busy_timeout=5000`, `start_run`, `log_metric`, `log_metrics_dict`, `register_artifact`, `save_trace`, `list_runs`, `query_metrics`, `get_artifacts`, `get_traces`, `compare_runs`, `export_run_json`.
+- `wt.trace.build_rollout_trace(latent_anomalies, *, action_anomalies=None, obs_anomalies=None, probe_anomalies=None, encoded_mask=None, tau=None, z_threshold=2.5, max_depth=20, top_k=10, run_id="unnamed_run", trigger_node=None, trigger_kind="auto", distance_decay=0.03, summary_metrics=None) -> CausalTraceResult`
+- `wt.trace.export_trace_json(trace_result, out_path) -> Path`
+- `wt.plot`: `style_context(double_col=False)`, `PALETTE`, `save_fig(fig, path_stem, *, formats=("pdf", "svg"), dpi=300)`, `metric_bars`, `trajectory_geometry`, `eigen_spectrum`, `sigreg_comparison`, `action_divergence_heatmap`, `subspace_alignment_bars`, `hybrid_handoff_curve`, `outage_recovery_curve`, `ol_vs_cl_scatter`, `residual_saturation` — all accept `ax=None`, return `(fig, ax)`, never call `plt.show()`.
+
+---
+
+## 4. Methodological Guardrails
+1. **RankMe `N < 10 * d`**: Always check `er.small_sample_warning`, `sparsity_stats` (so sparse non-negative codes aren't misread as collapse), and `context_sensitivity_ratio` (so noise memorization isn't rewarded as higher rank).
+2. **`context_sensitivity_ratio` direction**: Higher is healthy for prior-frame history perturbations; lower is healthy for distractor perturbations.
+3. **TOST equivalence**: Pass `alpha=0.10` (90% CI) and choose `equiv_margin` from domain-specific tolerance.
+4. **PhysicsResidualProbe takeover**: Always check `residual_decomposition(...).saturation_ratio`, not just `R²`.
