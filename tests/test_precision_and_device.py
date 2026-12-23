@@ -78,11 +78,12 @@ def test_mixed_precision_cpu_geom_action_horizon_probe(dtype: torch.dtype) -> No
 def test_cuda_gpu_model_and_cross_device_diagnostics() -> None:
     torch.manual_seed(0)
     device = torch.device("cuda")
-    model = MixedPrecisionLinearModel(d=12, m=2).to(device=device, dtype=torch.bfloat16).eval()
+    amp_dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+    model = MixedPrecisionLinearModel(d=12, m=2).to(device=device, dtype=amp_dtype).eval()
     adapter = wt.wrap_adapter(model)
 
-    obs_seq = torch.randn(24, 12, device=device, dtype=torch.bfloat16)
-    actions = torch.randn(23, 2, device=device, dtype=torch.bfloat16)
+    obs_seq = torch.randn(24, 12, device=device, dtype=amp_dtype)
+    actions = torch.randn(23, 2, device=device, dtype=amp_dtype)
     roll = adapter.rollout(obs_seq, actions)
     assert roll.latents.device.type == "cuda"
 
