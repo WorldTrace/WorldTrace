@@ -1,5 +1,10 @@
 # WorldTrace
 
+[![CI](https://github.com/WorldTrace/WorldTrace/actions/workflows/ci.yml/badge.svg)](https://github.com/WorldTrace/WorldTrace/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/worldtrace.svg)](https://pypi.org/project/worldtrace/)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
 **WorldTrace** is an open-source, plug-and-play, matplotlib-style PyTorch toolkit for explainable AI (XAI) and mechanistic diagnostics of world models and Joint-Embedding Predictive Architectures (JEPAs).
 
 It brings together representation geometry and collapse diagnostics, action sensitivity and subspace alignment, multi-horizon rollout and outage-recovery stress tests, physics-residual probing, hierarchical bootstrap statistics, local SQLite WAL experiment logging, AgentTrace-style causal failure attribution, and publication-ready plotting with minimal dependencies (`torch`, `numpy`, `scipy`, `matplotlib`).
@@ -11,16 +16,17 @@ It brings together representation geometry and collapse diagnostics, action sens
 Requires Python `>=3.10`. Fully PEP 561 typed (`py.typed`).
 
 ```bash
-# Install directly from GitHub
+# Install from PyPI
+pip install worldtrace
+
+# Or install the latest development version from GitHub
 pip install git+https://github.com/WorldTrace/WorldTrace.git
 
 # Or editable developer install
 git clone https://github.com/WorldTrace/WorldTrace.git
 cd WorldTrace
-pip install -e .
+pip install -e ".[dev]"
 ```
-
-*(PyPI release `pip install worldtrace` planned following v0.1 stabilization.)*
 
 ### Optional Extras
 
